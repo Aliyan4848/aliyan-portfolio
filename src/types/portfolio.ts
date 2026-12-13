@@ -50,6 +50,7 @@ export interface PortfolioSettings {
   logoText: string;
   headline: string;
   subheadline: string;
+  heroSubtitle?: string;
   heroTagline: string;
   location: string;
   availabilityText: string;
