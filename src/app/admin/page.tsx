@@ -747,7 +747,7 @@ export default function AdminPage() {
               </label>
 
               <label className="block text-xs text-zinc-400">
-                Hero Tagline
+                Hero Subtitle (H1 Second Line)                <input                  value={                    data.settings.heroSubtitle ??                    "Practical AI & Full-Stack Software."                  }                  onChange={(e) =>                    setData({                      ...data,                      settings: {                        ...data.settings,                        heroSubtitle: e.target.value,                      },                    })                  }                  className="mt-1 w-full rounded-xl border border-zinc-800 bg-[#08090D] px-3.5 py-2.5 text-sm text-white outline-none"                />              </label>              <label className="block text-xs text-zinc-400">                Hero Tagline
                 <textarea
                   rows={2}
                   value={data.settings.heroTagline}
