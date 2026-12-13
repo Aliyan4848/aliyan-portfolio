@@ -99,15 +99,29 @@ export default function AdminPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const handleUnlock = (e: React.FormEvent) => {
+  const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!passcode.trim()) {
+    const trimmed = passcode.trim();
+    if (!trimmed) {
       setAuthError("Please enter the admin passcode.");
       return;
     }
-    sessionStorage.setItem("aliyan_admin_pass", passcode.trim());
-    setAuthError("");
-    setUnlocked(true);
+    try {
+      const res = await fetch("/api/admin/verify", {
+        method: "POST",
+        headers: { "x-admin-passcode": trimmed },
+      });
+      if (!res.ok) {
+        setAuthError("Invalid admin passcode. Check for typos or extra spaces.");
+        return;
+      }
+      setPasscode(trimmed);
+      sessionStorage.setItem("aliyan_admin_pass", trimmed);
+      setAuthError("");
+      setUnlocked(true);
+    } catch {
+      setAuthError("Could not verify passcode. Please try again.");
+    }
   };
 
   const persistData = async (nextData: PortfolioData) => {
