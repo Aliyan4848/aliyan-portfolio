@@ -1,16 +1,23 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import PortfolioClient from "@/components/PortfolioClient";
-import { DEFAULT_PORTFOLIO_DATA } from "@/data/defaultPortfolio";
-import { readPortfolioData } from "@/lib/portfolioStore";
+import { readPublicPortfolio } from "@/lib/portfolioStore";
 
 async function PortfolioLoader() {
-  const initialData = await readPortfolioData();
-  return <PortfolioClient initialData={initialData} />;
+  await connection();
+  const data = await readPublicPortfolio().catch(() => null);
+  return data
+    ? <PortfolioClient initialData={data} />
+    : <PortfolioStatus message="Portfolio temporarily unavailable. Please refresh to try again." />;
+}
+
+function PortfolioStatus({ message }: { message: string }) {
+  return <p role="status" className="p-8 text-zinc-400">{message}</p>;
 }
 
 export default function HomePage() {
   return (
-    <Suspense fallback={<PortfolioClient initialData={DEFAULT_PORTFOLIO_DATA} />}>
+    <Suspense fallback={<PortfolioStatus message="Loading portfolio…" />}>
       <PortfolioLoader />
     </Suspense>
   );

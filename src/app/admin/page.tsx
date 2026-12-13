@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowDown,
@@ -18,6 +18,8 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { maxMediaBytes, mediaExtension, mediaFormats } from "@/lib/portfolioMedia";
+import { isPortfolioData } from "@/lib/portfolioValidation";
 import { DEFAULT_PORTFOLIO_DATA } from "@/data/defaultPortfolio";
 import {
   Hero3DStyle,
@@ -48,15 +50,32 @@ const HERO_3D_STYLES: { label: string; value: Hero3DStyle }[] = [
 ];
 
 export default function AdminPage() {
-  const [passcode, setPasscode] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const hasDraft = useRef(false);
+  const savePending = useRef(false);
+  const uploadPending = useRef(false);
   const [unlocked, setUnlocked] = useState(false);
   const [authError, setAuthError] = useState("");
 
   const [data, setData] = useState<PortfolioData>(DEFAULT_PORTFOLIO_DATA);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
+  const [statusError, setStatusError] = useState(false);
+
+  function showStatus(message: string, error = false) {
+    setStatusMsg(message);
+    setStatusError(error);
+  }
+
+  function requireSignIn() {
+    setUnlocked(false);
+    setAuthError("Your session expired. Sign in again to continue editing.");
+  }
   const [activeTab, setActiveTab] = useState<
     "projects" | "settings" | "capabilities"
   >("projects");
@@ -82,108 +101,177 @@ export default function AdminPage() {
   const [newSocialUrl, setNewSocialUrl] = useState("");
 
   useEffect(() => {
-    const savedPass = sessionStorage.getItem("aliyan_admin_pass");
-    if (savedPass) {
-      setPasscode(savedPass);
-      setUnlocked(true);
+    try {
+      // Remove the obsolete credential left by older versions of this page.
+      sessionStorage.removeItem("aliyan_admin_pass");
+    } catch {
+      // Storage may be disabled.
     }
 
-    fetch("/api/portfolio")
-      .then((res) => res.json())
-      .then((fetched: PortfolioData) => {
-        if (fetched?.settings && Array.isArray(fetched?.projects)) {
-          setData(fetched);
+    const controller = new AbortController();
+    fetch("/api/admin/session", { cache: "no-store", signal: controller.signal })
+      .then(async (res) => {
+        if (res.status === 401) return;
+        if (!res.ok) throw new Error("Could not load the admin session or portfolio.");
+        const portfolio: PortfolioData = await res.json();
+        if (!controller.signal.aborted) {
+          setData(portfolio);
+          hasDraft.current = true;
+          setUnlocked(true);
         }
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!controller.signal.aborted) setAuthError("Could not load the admin session or portfolio.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCheckingSession(false);
+      });
+    return () => controller.abort();
   }, []);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = passcode.trim();
-    if (!trimmed) {
-      setAuthError("Please enter the admin passcode.");
-      return;
-    }
+    if (signingIn || checkingSession) return;
+    setSigningIn(true);
+    setAuthError("");
     try {
-      const res = await fetch("/api/admin/verify", {
+      const res = await fetch("/api/admin/session", {
         method: "POST",
-        headers: { "x-admin-passcode": trimmed },
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
       });
       if (!res.ok) {
-        setAuthError("Invalid admin passcode. Check for typos or extra spaces.");
+        const json = await res.json().catch(() => null);
+        setAuthError(json?.error || "Sign-in failed. Please try again.");
         return;
       }
-      setPasscode(trimmed);
-      sessionStorage.setItem("aliyan_admin_pass", trimmed);
-      setAuthError("");
+      const portfolio = await fetch("/api/admin/session", { cache: "no-store" });
+      if (!portfolio.ok) {
+        setAuthError("Could not load the portfolio. Please try again.");
+        return;
+      }
+      const current: PortfolioData = await portfolio.json();
+      if (!hasDraft.current) setData(current);
+      hasDraft.current = true;
       setUnlocked(true);
     } catch {
-      setAuthError("Could not verify passcode. Please try again.");
+      setAuthError("Sign-in failed. Please try again.");
+    } finally {
+      setPassword("");
+      setSigningIn(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setSigningOut(true);
+    showStatus("");
+    try {
+      const res = await fetch("/api/admin/session", { method: "DELETE" });
+      if (!res.ok) throw new Error("Sign-out failed.");
+      hasDraft.current = false;
+      setData(DEFAULT_PORTFOLIO_DATA);
+      resetDraft();
+      setNewSocialLabel("");
+      setNewSocialUrl("");
+      setUnlocked(false);
+    } catch {
+      showStatus("Could not sign out. Try again.", true);
+    } finally {
+      setSigningOut(false);
     }
   };
 
   const persistData = async (nextData: PortfolioData) => {
+    if (savePending.current) {
+      showStatus("Another save is in progress. Save these edits when it finishes.", true);
+      return;
+    }
+    savePending.current = true;
     setSaving(true);
-    setStatusMsg("");
+    showStatus("");
     try {
       const res = await fetch("/api/portfolio", {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          "x-admin-passcode": passcode.trim(),
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(nextData),
       });
 
-      const json = await res.json();
       if (res.status === 401) {
-        setUnlocked(false);
-        sessionStorage.removeItem("aliyan_admin_pass");
-        setAuthError("Invalid admin passcode .");
+        requireSignIn();
         return;
       }
-
+      const json = await res.json();
       if (!res.ok) {
-        // Fallback to localStorage on read-only hosting
-        localStorage.setItem(
-          "aliyan_portfolio_override",
-          JSON.stringify({ ...nextData, updatedAt: new Date().toISOString() })
-        );
-        setStatusMsg(
-          "Saved to browser storage (server filesystem is read-only)."
-        );
+        showStatus(json.error || "Changes could not be saved.", true);
         return;
       }
-
-      setData(json.data);
-      localStorage.removeItem("aliyan_portfolio_override");
-      setStatusMsg("All changes saved to portfolio.json!");
+      setData((current) => ({ ...current, updatedAt: json.data.updatedAt }));
+      showStatus("Changes saved.");
     } catch {
-      setStatusMsg("Network error while saving.");
+      showStatus("Network error while saving. Your draft is still open.", true);
     } finally {
+      savePending.current = false;
       setSaving(false);
     }
   };
 
-  const handleFileUpload = async (
-    file: File,
-    target: "project" | "profile"
-  ) => {
+  const handleFileUpload = async (file: File, target: "project" | "profile") => {
+    if (uploadPending.current) return;
+    const ext = mediaExtension(file.name);
+    if (!ext || (target === "profile" && mediaFormats[ext].kind !== "image")) {
+      showStatus("Choose a supported image or video. SVG uploads are disabled.", true);
+      return;
+    }
+    if (file.size < 1 || file.size > maxMediaBytes) {
+      showStatus("Choose a nonempty file up to 25 MB.", true);
+      return;
+    }
+
+    uploadPending.current = true;
     setUploading(true);
-    setStatusMsg("");
+    showStatus("");
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/upload", {
+      const prepared = await fetch("/api/upload", {
         method: "POST",
-        headers: { "x-admin-passcode": passcode.trim() },
-        body: form,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: file.name, size: file.size }),
       });
+      if (prepared.status === 401) {
+        requireSignIn();
+        return;
+      }
+      const ticket = await prepared.json();
+      if (!prepared.ok) {
+        showStatus(ticket.error || "Could not prepare the upload.", true);
+        return;
+      }
+
+      const form = new FormData();
+      form.append("cacheControl", "3600");
+      form.append("", file);
+      const staged = await fetch(ticket.url, {
+        method: "PUT",
+        headers: { "x-upsert": "false" },
+        body: form,
+        redirect: "error",
+      });
+      if (!staged.ok) {
+        showStatus("Could not upload the file to storage.", true);
+        return;
+      }
+
+      const res = await fetch("/api/upload", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: ticket.id }),
+      });
+      if (res.status === 401) {
+        requireSignIn();
+        return;
+      }
       const json = await res.json();
       if (!res.ok) {
-        setStatusMsg(json.error || "Upload failed.");
+        showStatus(json.error || "Could not publish the uploaded media.", true);
         return;
       }
       if (target === "project") {
@@ -198,10 +286,13 @@ export default function AdminPage() {
           settings: { ...prev.settings, profileImageUrl: json.url },
         }));
       }
-      setStatusMsg("Media uploaded! Remember to click Save All Changes.");
+      showStatus(target === "project"
+        ? "Media uploaded. Save the project to publish the change."
+        : "Media uploaded. Save all changes to publish the change.");
     } catch {
-      setStatusMsg("Failed to upload media.");
+      showStatus("Failed to upload media.", true);
     } finally {
+      uploadPending.current = false;
       setUploading(false);
     }
   };
@@ -242,7 +333,7 @@ export default function AdminPage() {
 
     const finalized: PortfolioProject = {
       ...projectDraft,
-      id: editingId || `proj-${Date.now()}`,
+      id: editingId || `proj-${crypto.randomUUID()}`,
       techStack: techArray,
       createdAt: projectDraft.createdAt || new Date().toISOString(),
     };
@@ -310,11 +401,15 @@ export default function AdminPage() {
       try {
         const parsed = JSON.parse(String(reader.result)) as PortfolioData;
         if (parsed?.settings && Array.isArray(parsed?.projects)) {
-          setData(parsed);
-          persistData(parsed);
+          const imported = { ...parsed, updatedAt: data.updatedAt };
+          if (!isPortfolioData(imported)) throw new Error("Invalid backup.");
+          setData(imported);
+          persistData(imported);
+        } else {
+          showStatus("Invalid JSON backup file.", true);
         }
       } catch {
-        setStatusMsg("Invalid JSON backup file.");
+        showStatus("Invalid JSON backup file.", true);
       }
     };
     reader.readAsText(file);
@@ -341,15 +436,30 @@ export default function AdminPage() {
             </div>
           </div>
 
-          <input
-            type="password"
-            value={passcode}
-            onChange={(e) => setPasscode(e.target.value)}
-            placeholder="Enter admin passcode "
-            className="w-full rounded-xl border border-zinc-800 bg-[#08090D] px-4 py-3 text-sm text-white placeholder-zinc-500 outline-none focus:border-zinc-600"
-          />
+          <label className="mb-3 block text-xs text-zinc-400">
+            Email
+            <input
+              type="email"
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              className="mt-1 w-full rounded-xl border border-zinc-800 bg-[#08090D] px-4 py-3 text-sm text-white outline-none focus:border-zinc-600"
+            />
+          </label>
+          <label className="block text-xs text-zinc-400">
+            Password
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              className="mt-1 w-full rounded-xl border border-zinc-800 bg-[#08090D] px-4 py-3 text-sm text-white outline-none focus:border-zinc-600"
+            />
+          </label>
           {authError && (
-            <p className="mt-2 text-xs text-red-400">{authError}</p>
+            <p role="alert" className="mt-2 text-xs text-red-400">{authError}</p>
           )}
           <div className="mt-5 flex items-center justify-between gap-3">
             <Link
@@ -360,9 +470,10 @@ export default function AdminPage() {
             </Link>
             <button
               type="submit"
-              className="rounded-xl bg-[#FF4D4D] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+              disabled={checkingSession || signingIn}
+              className="rounded-xl bg-[#FF4D4D] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
             >
-              Unlock Admin
+              {checkingSession ? "Checking session…" : signingIn ? "Signing in…" : "Unlock Admin"}
             </button>
           </div>
         </form>
@@ -394,13 +505,21 @@ export default function AdminPage() {
 
           <div className="flex items-center gap-2.5">
             {statusMsg && (
-              <span className="flex items-center gap-1 text-xs text-emerald-400">
-                <Check className="h-3.5 w-3.5" /> {statusMsg}
+              <span role={statusError ? "alert" : "status"} className={`flex items-center gap-1 text-xs ${statusError ? "text-red-400" : "text-emerald-400"}`}>
+                {!statusError && <Check className="h-3.5 w-3.5" />} {statusMsg}
               </span>
             )}
             <button
+              type="button"
+              onClick={handleLogout}
+              disabled={signingOut || saving || uploading}
+              className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-300 hover:text-white disabled:opacity-50"
+            >
+              {signingOut ? "Signing out…" : "Sign out"}
+            </button>
+            <button
               onClick={() => persistData(data)}
-              disabled={saving}
+              disabled={saving || signingOut}
               className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
               style={{ backgroundColor: accent }}
             >
@@ -440,9 +559,7 @@ export default function AdminPage() {
           ))}
         </div>
 
-        {loading ? (
-          <p className="text-sm text-zinc-400">Loading portfolio data...</p>
-        ) : activeTab === "projects" ? (
+        {activeTab === "projects" ? (
           <div className="grid gap-8 lg:grid-cols-12">
             {/* Add / Edit Form */}
             <form
@@ -570,10 +687,12 @@ export default function AdminPage() {
                     {uploading ? "Uploading..." : "Upload File"}
                     <input
                       type="file"
-                      accept="image/*,video/mp4,video/webm,video/mov"
+                      accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.mov"
+                      disabled={uploading || signingOut}
                       className="hidden"
                       onChange={(e) => {
                         const f = e.target.files?.[0];
+                        e.currentTarget.value = "";
                         if (f) handleFileUpload(f, "project");
                       }}
                     />
@@ -803,10 +922,12 @@ export default function AdminPage() {
                     <Upload className="h-3.5 w-3.5" /> Upload Photo
                     <input
                       type="file"
-                      accept="image/*"
+                      accept=".png,.jpg,.jpeg,.webp,.gif"
+                      disabled={uploading || signingOut}
                       className="hidden"
                       onChange={(e) => {
                         const f = e.target.files?.[0];
+                        e.currentTarget.value = "";
                         if (f) handleFileUpload(f, "profile");
                       }}
                     />

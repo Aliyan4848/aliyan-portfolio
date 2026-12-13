@@ -1,107 +1,128 @@
-import { promises as fs } from "fs";
-import path from "path";
-import { NextRequest, NextResponse } from "next/server";
-import { getAdminPasscode } from "@/lib/portfolioStore";
+import { randomUUID } from "node:crypto";
+import { fileTypeFromBuffer } from "file-type";
+import { NextRequest } from "next/server";
+import { apiError, apiJson, rejectCrossOrigin, verifyAdmin } from "@/lib/adminSession";
+import { maxMediaBytes, mediaExtension, mediaFormats } from "@/lib/portfolioMedia";
+import { storageBucket, storagePublicUrl, supabaseFetch, supabaseJson } from "@/lib/supabaseServer";
 
-const ALLOWED_IMAGE_EXTS = new Set([
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".webp",
-  ".gif",
-  ".svg",
-]);
-const ALLOWED_VIDEO_EXTS = new Set([".mp4", ".webm", ".mov"]);
-const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const stagingBucket = "portfolio-upload-staging";
+const uploadId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.(png|jpg|webp|gif|mp4|webm|mov)$/;
 
-export async function POST(request: NextRequest) {
-  const passcode = request.headers.get("x-admin-passcode") || "";
-  if (passcode !== getAdminPasscode()) {
-    return NextResponse.json(
-      { error: "Unauthorized: invalid admin passcode." },
-      { status: 401 }
-    );
+function objectPath(bucket: string, ...name: string[]) {
+  return [bucket, ...name].map(encodeURIComponent).join("/");
+}
+
+async function readMedia(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxMediaBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
   }
 
+  return size ? Buffer.concat(chunks, size) : null;
+}
+
+export async function POST(request: NextRequest) {
+  const rejected = rejectCrossOrigin(request);
+  if (rejected) return rejected;
+
   try {
-    const formData = await request.formData();
-    const file = formData.get("file");
-    if (!(file instanceof File)) {
-      return NextResponse.json({ error: "No file provided." }, { status: 400 });
+    const session = await verifyAdmin(request);
+    if (!session) return apiError("Sign in to upload media.", 401);
+
+    const input = await request.json().catch(() => null);
+    const ext = typeof input?.name === "string" && input.name.includes(".")
+      ? mediaExtension(input.name) : null;
+    if (!ext) return apiError("Choose PNG, JPEG, WebP, GIF, MP4, WebM or MOV. SVG uploads are disabled.", 415);
+    if (!Number.isSafeInteger(input.size) || input.size < 1 || input.size > maxMediaBytes) {
+      return apiError("Choose a nonempty file up to 25 MB.", 413);
     }
 
-    if (file.size > MAX_UPLOAD_BYTES) {
-      return NextResponse.json(
-        { error: "File exceeds 25 MB limit." },
-        { status: 400 }
-      );
+    const id = `${randomUUID()}.${ext}`;
+    const path = objectPath(stagingBucket, session, id);
+    const signed = await supabaseJson(`/storage/v1/object/upload/sign/${path}`, {});
+    if (!signed.ok) return apiError("Could not prepare the upload.", 503);
+    const { url } = await signed.json();
+    if (typeof url !== "string" || !url.startsWith("/object/upload/sign/")) {
+      throw new Error("Storage returned an invalid signed upload URL.");
     }
+    const base = new URL(storagePublicUrl(stagingBucket, id)).origin;
+    return apiJson({ id, url: `${base}/storage/v1${url}` });
+  } catch {
+    return apiError("Could not prepare the upload.", 503);
+  }
+}
 
-    const ext = path.extname(file.name).toLowerCase();
-    const isImage = ALLOWED_IMAGE_EXTS.has(ext);
-    const isVideo = ALLOWED_VIDEO_EXTS.has(ext);
-    if (!isImage && !isVideo) {
-      return NextResponse.json(
-        {
-          error:
-            "Unsupported file type. Allowed: png, jpg, jpeg, webp, gif, svg, mp4, webm, mov.",
-        },
-        { status: 400 }
-      );
+export async function PUT(request: NextRequest) {
+  const rejected = rejectCrossOrigin(request);
+  if (rejected) return rejected;
+
+  try {
+    const session = await verifyAdmin(request);
+    if (!session) return apiError("Sign in to publish media.", 401);
+    const { id } = (await request.json().catch(() => null)) ?? {};
+    if (typeof id !== "string" || !uploadId.test(id)) {
+      return apiError("Invalid upload reference.", 400);
     }
-
-    const baseName = path
-      .basename(file.name, ext)
-      .replace(/[^a-zA-Z0-9_-]/g, "-")
-      .slice(0, 48);
-    const fileName = `${Date.now()}-${baseName || "media"}${ext}`;
-    const buffer = Buffer.from(await file.arrayBuffer());
-
-    // Optional Supabase Storage upload when configured
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey =
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const bucket = process.env.SUPABASE_STORAGE_BUCKET || "portfolio-media";
-
-    if (supabaseUrl && supabaseKey) {
-      const uploadRes = await fetch(
-        `${supabaseUrl.replace(/\/$/, "")}/storage/v1/object/${bucket}/${fileName}`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${supabaseKey}`,
-            apikey: supabaseKey,
-            "Content-Type": file.type || "application/octet-stream",
-            "x-upsert": "true",
-          },
-          body: buffer,
-        }
-      );
-
-      if (uploadRes.ok) {
-        const publicUrl = `${supabaseUrl.replace(/\/$/, "")}/storage/v1/object/public/${bucket}/${fileName}`;
-        return NextResponse.json({
-          ok: true,
-          url: publicUrl,
-          mediaType: isVideo ? "video" : "image",
-        });
-      }
-    }
-
-    // Local filesystem fallback served via /api/media/[filename]
-    const uploadDir = path.join(process.cwd(), "public", "uploads");
-    await fs.mkdir(uploadDir, { recursive: true });
-    await fs.writeFile(path.join(uploadDir, fileName), buffer);
-
-    return NextResponse.json({
+    const format = mediaFormats[mediaExtension(id)!];
+    const prefix = `${session}-${id}`;
+    const bucket = storageBucket();
+    const destination = objectPath(bucket, prefix);
+    const publishedPath = `/storage/v1/object/${destination}`;
+    const publishedInfo = `/storage/v1/object/info/${destination}`;
+    const stagedPath = objectPath(stagingBucket, session, id);
+    const finalized = () => apiJson({
       ok: true,
-      url: `/api/media/${fileName}`,
-      mediaType: isVideo ? "video" : "image",
+      url: storagePublicUrl(bucket, prefix),
+      mediaType: format.kind,
     });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to upload file.";
-    return NextResponse.json({ error: message }, { status: 500 });
+
+    const staged = await supabaseFetch(`/storage/v1/object/authenticated/${stagedPath}`);
+    if (!staged.ok) {
+      const existing = await supabaseFetch(publishedInfo);
+      return existing.ok ? finalized() : apiError("The uploaded file could not be read.", 400);
+    }
+
+    // The private bucket also enforces this maximum on the upload itself.
+    const buffer = await readMedia(staged);
+    if (!buffer) {
+      return apiError("Choose a nonempty file up to 25 MB.", 413);
+    }
+    const detected = await fileTypeFromBuffer(buffer).catch(() => undefined);
+    if (detected?.mime !== format.mime) {
+      return apiError("The file contents do not match a supported media type.", 415);
+    }
+
+    const uploaded = await supabaseFetch(publishedPath, {
+      method: "POST",
+      headers: { "Content-Type": format.mime, "x-upsert": "false" },
+      body: new Uint8Array(buffer),
+    });
+    if (!uploaded.ok) {
+      const existing = await supabaseFetch(publishedInfo);
+      if (!existing.ok) return apiError("Could not publish the uploaded media.", 503);
+    }
+
+    // Delete only this new temporary object after successful publication.
+    await supabaseFetch(`/storage/v1/object/${encodeURIComponent(stagingBucket)}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prefixes: [`${session}/${id}`] }),
+    }).then((removed) => {
+      if (!removed.ok) console.warn("Portfolio media staging cleanup failed.");
+    }).catch(() => console.warn("Portfolio media staging cleanup failed."));
+    return finalized();
+  } catch {
+    return apiError("Could not publish the uploaded media.", 503);
   }
 }

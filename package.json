@@ -10,11 +10,13 @@
   },
   "dependencies": {
     "@types/three": "^0.187.0",
+    "file-type": "22.3.0",
     "framer-motion": "^15.0.2",
     "lucide-react": "^1.91.0",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "server-only": "0.0.1",
     "three": "^0.187.0"
   },
   "devDependencies": {

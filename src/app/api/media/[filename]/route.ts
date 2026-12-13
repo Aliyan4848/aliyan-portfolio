@@ -19,7 +19,10 @@ export async function GET(
   context: { params: Promise<{ filename: string }> }
 ) {
   const { filename } = await context.params;
-  const safeName = path.basename(filename);
+  if (!/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(filename)) {
+    return NextResponse.json({ error: "Media not found." }, { status: 404 });
+  }
+  const safeName = filename;
   const filePath = path.join(process.cwd(), "public", "uploads", safeName);
 
   try {
@@ -31,6 +34,8 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": contentType,
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
         "Cache-Control": "public, max-age=31536000, immutable",
       },
     });

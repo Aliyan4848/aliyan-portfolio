@@ -41,7 +41,6 @@ function normalizeMediaUrl(url?: string): string {
 }
 
 export default function PortfolioClient({ initialData }: PortfolioClientProps) {
-  const [data, setData] = useState<PortfolioData>(initialData);
   const [activeCategory, setActiveCategory] = useState<string>("All");
   const [selectedProject, setSelectedProject] =
     useState<PortfolioProject | null>(null);
@@ -55,31 +54,6 @@ export default function PortfolioClient({ initialData }: PortfolioClientProps) {
   const [sentNotice, setSentNotice] = useState(false);
 
   useEffect(() => {
-    fetch("/api/portfolio", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((fresh: PortfolioData) => {
-        if (fresh?.settings && Array.isArray(fresh?.projects)) {
-          setData(fresh);
-        }
-      })
-      .catch(() => {});
-
-    try {
-      const local = localStorage.getItem("aliyan_portfolio_override");
-      if (local) {
-        const parsed = JSON.parse(local) as PortfolioData;
-        if (parsed?.settings && Array.isArray(parsed?.projects)) {
-          if (new Date(parsed.updatedAt) > new Date(initialData.updatedAt)) {
-            setData(parsed);
-          }
-        }
-      }
-    } catch {
-      // Ignore malformed localStorage
-    }
-  }, [initialData.updatedAt]);
-
-  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -90,7 +64,8 @@ export default function PortfolioClient({ initialData }: PortfolioClientProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const { settings, projects } = data;
+  const { settings, projects } = initialData;
+  const heroSubtitle = settings.heroSubtitle ?? "Practical AI & Full-Stack Software.";
   const accent = settings.accentColor || "#10B981";
   const profilePhoto = normalizeMediaUrl(settings.profileImageUrl);
 
@@ -250,9 +225,11 @@ export default function PortfolioClient({ initialData }: PortfolioClientProps) {
 
             <h1 className="font-display mt-3 text-4xl font-bold leading-[1.08] tracking-tight text-white sm:text-6xl">
               {settings.brandName}
-              <span className="mt-2 block font-normal text-zinc-400">
-                {settings.heroSubtitle || "Practical AI & Full-Stack Software."}
-              </span>
+              {heroSubtitle && (
+                <span className="mt-2 block font-normal text-zinc-400">
+                  {heroSubtitle}
+                </span>
+              )}
             </h1>
 
             <p className="mt-6 max-w-xl text-base leading-relaxed text-zinc-400 sm:text-lg">
