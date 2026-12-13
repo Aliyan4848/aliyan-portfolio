@@ -1,0 +1,233 @@
+{
+  "settings": {
+    "brandName": "Aliyan Ahmed",
+    "logoText": "ALIYAN.",
+    "headline": "Software Engineer | Full Stack Developer",
+    "subheadline": "Automation Expert · AI Integration · Python & Modern Web",
+    "heroTagline": "I build practical, intelligent digital experiences by combining artificial intelligence, software engineering, and creative problem-solving.",
+    "location": "Peshawar, Pakistan",
+    "availabilityText": "Open to internships, professional collaborations & engineering roles",
+    "isAvailable": true,
+    "aboutBio": "I'm Aliyan Ahmed, a Software Engineer, Full-Stack Developer, and Automation Specialist based in Peshawar, Pakistan. I focus on turning complex AI capabilities—LLMs, voice agents, document intelligence, and workflow automation—into fast, reliable, real-world web applications.",
+    "profileImageUrl": "/api/media/1797156217988-WhatsApp-Image-2026-12-13-at-2-59-41-PM.jpeg",
+    "email": "theprodeveleper2.0@gmail.com",
+    "accentColor": "#10B981",
+    "hero3DStyle": "cyber-cube",
+    "socials": {
+      "github": "https://github.com/Aliyan4848",
+      "linkedin": "https://www.linkedin.com/in/aliyan-ahmed-85a818387",
+      "huggingface": "https://huggingface.co/aliyanahmed48",
+      "twitter": "",
+      "resumeUrl": ""
+    },
+    "capabilities": [
+      {
+        "id": "cap-ai",
+        "title": "AI & LLM Integration",
+        "description": "Designing RAG pipelines, legal/domain chatbots, document analyzers, and voice-enabled AI assistants deployed on Hugging Face & Vercel.",
+        "tags": [
+          "Python",
+          "LLMs",
+          "RAG",
+          "Hugging Face"
+        ]
+      },
+      {
+        "id": "cap-fullstack",
+        "title": "Full-Stack Engineering",
+        "description": "Building responsive, production-ready web applications with modern React/Next.js frontends and clean, scalable APIs.",
+        "tags": [
+          "Next.js",
+          "TypeScript",
+          "React",
+          "REST APIs"
+        ]
+      },
+      {
+        "id": "cap-automation",
+        "title": "Intelligent Automation",
+        "description": "Creating autonomous agent workflows and developer tools that eliminate repetitive manual processes and accelerate delivery.",
+        "tags": [
+          "AI Agents",
+          "Python",
+          "Workflows",
+          "APIs"
+        ]
+      },
+      {
+        "id": "cap-ui",
+        "title": "Interactive & 3D Interfaces",
+        "description": "Crafting high-contrast, animated user experiences with Framer Motion and Three.js that feel responsive and memorable.",
+        "tags": [
+          "Three.js",
+          "Framer Motion",
+          "Tailwind CSS",
+          "UI/UX"
+        ]
+      }
+    ],
+    "skills": [
+      "Python",
+      "TypeScript",
+      "JavaScript",
+      "Next.js",
+      "React",
+      "Node.js",
+      "Tailwind CSS",
+      "Three.js",
+      "Framer Motion",
+      "AI / LLM Integration",
+      "RAG Pipelines",
+      "Hugging Face Spaces",
+      "Voice AI",
+      "Workflow Automation",
+      "Git & GitHub",
+      "Vercel"
+    ]
+  },
+  "projects": [
+    {
+      "id": "proj-legal-aid",
+      "title": "Pakistani Legal Aid Chatbot",
+      "tagline": "AI-powered Pakistani legal information assistant",
+      "description": "An AI-powered application focused on helping users access and understand Pakistani legal information in plain, actionable language with fast conversational retrieval.",
+      "category": "AI & Agents",
+      "techStack": [
+        "Python",
+        "AI / LLM",
+        "NLP",
+        "Next.js",
+        "Vercel"
+      ],
+      "liveUrl": "https://legal-aid-chatbot-git-main-aliyan4848s-projects.vercel.app/",
+      "githubUrl": "",
+      "mediaUrl": "",
+      "mediaType": "image",
+      "featured": true,
+      "order": 1,
+      "createdAt": "2026-06-18T00:00:00.000Z"
+    },
+    {
+      "id": "proj-handoff",
+      "title": "Handoff",
+      "tagline": "Streamlined developer & team handoff platform",
+      "description": "A full-stack web application built to simplify project handoffs, specs, and collaboration between engineers and stakeholders with a clean modern interface.",
+      "category": "Full-Stack",
+      "techStack": [
+        "TypeScript",
+        "React",
+        "Next.js",
+        "Tailwind CSS",
+        "Vercel"
+      ],
+      "liveUrl": "https://handoff-two-iota.vercel.app/",
+      "githubUrl": "https://github.com/Aliyan4848/handoff",
+      "mediaUrl": "",
+      "mediaType": "image",
+      "featured": true,
+      "order": 2,
+      "createdAt": "2026-07-10T00:00:00.000Z"
+    },
+    {
+      "id": "proj-notes-analyzer",
+      "title": "Notes Analyzer AI",
+      "tagline": "Intelligent document & study notes analyzer",
+      "description": "An AI-powered analysis tool that processes raw notes, extracts key concepts, generates structured summaries, and surfaces actionable insights.",
+      "category": "AI & Agents",
+      "techStack": [
+        "Python",
+        "NLP",
+        "Hugging Face",
+        "Gradio / Web"
+      ],
+      "liveUrl": "https://huggingface.co/spaces/aliyanahmed48/Notes-Analyzer-ai",
+      "githubUrl": "https://github.com/Aliyan4848/Notes-Analyzer-ai",
+      "mediaUrl": "",
+      "mediaType": "image",
+      "featured": true,
+      "order": 3,
+      "createdAt": "2026-08-01T00:00:00.000Z"
+    },
+    {
+      "id": "proj-agenta-bot-pro",
+      "title": "Agenta Bot Pro",
+      "tagline": "Autonomous AI agent & task automation bot",
+      "description": "An intelligent agentic assistant designed to automate multi-step reasoning and practical productivity workflows.",
+      "category": "Automation",
+      "techStack": [
+        "Python",
+        "AI Agents",
+        "Automation",
+        "Hugging Face"
+      ],
+      "liveUrl": "https://huggingface.co/spaces/aliyanahmed48/Agenta_Bot",
+      "githubUrl": "https://github.com/Aliyan4848/Agenta-Bot-Pro",
+      "mediaUrl": "",
+      "mediaType": "image",
+      "featured": true,
+      "order": 4,
+      "createdAt": "2026-08-20T00:00:00.000Z"
+    },
+    {
+      "id": "proj-voice-ai",
+      "title": "Voice AI App (Talking Bot)",
+      "tagline": "Real-time conversational voice AI assistant",
+      "description": "A voice-driven conversational AI application enabling natural spoken interaction, speech-to-text understanding, and responsive audio replies.",
+      "category": "Voice & NLP",
+      "techStack": [
+        "Python",
+        "Speech AI",
+        "TTS / STT",
+        "Hugging Face"
+      ],
+      "liveUrl": "https://huggingface.co/spaces/aliyanahmed48/Talking_Bot",
+      "githubUrl": "https://github.com/Aliyan4848/voice-ai-app",
+      "mediaUrl": "",
+      "mediaType": "image",
+      "featured": false,
+      "order": 5,
+      "createdAt": "2026-09-05T00:00:00.000Z"
+    },
+    {
+      "id": "proj-ai-learning-mentor",
+      "title": "AI Learning Mentor",
+      "tagline": "Personalized AI tutor & learning companion",
+      "description": "An adaptive AI mentor hosted on Hugging Face Spaces that guides learners through concepts, explanations, and interactive Q&A.",
+      "category": "AI & Agents",
+      "techStack": [
+        "Python",
+        "LLMs",
+        "EdTech",
+        "Hugging Face"
+      ],
+      "liveUrl": "https://huggingface.co/spaces/aliyanahmed48/Ai_Learning_Mentor",
+      "githubUrl": "",
+      "mediaUrl": "",
+      "mediaType": "image",
+      "featured": false,
+      "order": 6,
+      "createdAt": "2026-09-18T00:00:00.000Z"
+    },
+    {
+      "id": "proj-atmis",
+      "title": "ATMIS App",
+      "tagline": "Modern full-stack management & tracking web app",
+      "description": "A full-stack web application engineered for structured workflows, clean data presentation, and fast deployment on Vercel.",
+      "category": "Full-Stack",
+      "techStack": [
+        "TypeScript",
+        "Next.js",
+        "Full-Stack",
+        "Vercel"
+      ],
+      "liveUrl": "https://atmis-app.vercel.app/",
+      "githubUrl": "https://github.com/Aliyan4848/atmis-app",
+      "mediaUrl": "",
+      "mediaType": "image",
+      "featured": false,
+      "order": 7,
+      "createdAt": "2026-10-02T00:00:00.000Z"
+    }
+  ],
+  "updatedAt": "2026-12-13T10:03:43.456Z"
+}
