@@ -2,11 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { fileTypeFromBuffer } from "file-type";
 import { NextRequest } from "next/server";
 import { apiError, apiJson, rejectCrossOrigin, verifyAdmin } from "@/lib/adminSession";
-import { maxMediaBytes, mediaExtension, mediaFormats } from "@/lib/portfolioMedia";
+import { maxMediaBytes, mediaExtension, mediaFormatFromMime, mediaFormats } from "@/lib/portfolioMedia";
 import { storageBucket, storagePublicUrl, supabaseFetch, supabaseJson } from "@/lib/supabaseServer";
 
 const stagingBucket = "portfolio-upload-staging";
-const uploadId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.(png|jpg|webp|gif|mp4|webm|mov)$/;
+const uploadId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.(png|jpg|webp|gif|avif|mp4|webm|mov)$/;
 
 function storageId(value: string) {
   return createHash("sha256").update(value).digest("hex");
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     const input = await request.json().catch(() => null);
     const ext = typeof input?.name === "string" && input.name.includes(".")
       ? mediaExtension(input.name) : null;
-    if (!ext) return apiError("Choose PNG, JPEG, WebP, GIF, MP4, WebM or MOV. SVG uploads are disabled.", 415);
+    if (!ext) return apiError("Choose a PNG, JPEG, WebP, GIF, AVIF, MP4, WebM or MOV file.", 415);
     if (!Number.isSafeInteger(input.size) || input.size < 1 || input.size > maxMediaBytes) {
       return apiError("Choose a nonempty file up to 25 MB.", 413);
     }
@@ -81,7 +81,9 @@ export async function PUT(request: NextRequest) {
     const ext = mediaExtension(id)!;
     const format = mediaFormats[ext];
     const stagingName = `${storageId(session)}/${id}`;
-    const publishedName = `${storageId(stagingName)}.${ext}`;
+    // A stable key without a filename extension lets retries find the same
+    // object even when the validated format differs from the filename.
+    const publishedName = storageId(stagingName);
     const bucket = storageBucket();
     const destination = objectPath(bucket, publishedName);
     const publishedPath = `/storage/v1/object/${destination}`;
@@ -105,13 +107,19 @@ export async function PUT(request: NextRequest) {
       return apiError("Choose a nonempty file up to 25 MB.", 413);
     }
     const detected = await fileTypeFromBuffer(buffer).catch(() => undefined);
-    if (detected?.mime !== format.mime) {
-      return apiError("The file contents do not match a supported media type.", 415);
+    const actualFormat = mediaFormatFromMime(detected?.mime);
+    if (!actualFormat || actualFormat.kind !== format.kind) {
+      return apiError(
+        format.kind === "image"
+          ? "This file is not a supported image. Export it as JPEG or PNG and try again."
+          : "This file is not a supported video. Export it as MP4, WebM or MOV and try again.",
+        415
+      );
     }
 
     const uploaded = await supabaseFetch(publishedPath, {
       method: "POST",
-      headers: { "Content-Type": format.mime, "x-upsert": "false" },
+      headers: { "Content-Type": actualFormat.mime, "x-upsert": "false" },
       body: new Uint8Array(buffer),
     });
     if (!uploaded.ok) {

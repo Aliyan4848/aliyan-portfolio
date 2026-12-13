@@ -58,6 +58,14 @@ export default function AdminPage() {
   const hasDraft = useRef(false);
   const savePending = useRef(false);
   const uploadPending = useRef(false);
+  const projectForm = useRef<HTMLFormElement>(null);
+  const [pendingProjectMedia, setPendingProjectMedia] = useState(false);
+  const [pendingProfileUrl, setPendingProfileUrl] = useState("");
+  const [uploadFeedback, setUploadFeedback] = useState<{
+    target: "project" | "profile";
+    message: string;
+    error: boolean;
+  } | null>(null);
   const [unlocked, setUnlocked] = useState(false);
   const [authError, setAuthError] = useState("");
 
@@ -169,6 +177,8 @@ export default function AdminPage() {
       const res = await fetch("/api/admin/session", { method: "DELETE" });
       if (!res.ok) throw new Error("Sign-out failed.");
       hasDraft.current = false;
+      setPendingProfileUrl("");
+      setUploadFeedback(null);
       setData(DEFAULT_PORTFOLIO_DATA);
       resetDraft();
       setNewSocialLabel("");
@@ -182,6 +192,10 @@ export default function AdminPage() {
   };
 
   const persistData = async (nextData: PortfolioData) => {
+    if (uploadPending.current) {
+      showStatus("Wait for the upload to finish before saving.", true);
+      return;
+    }
     if (savePending.current) {
       showStatus("Another save is in progress. Save these edits when it finishes.", true);
       return;
@@ -206,6 +220,7 @@ export default function AdminPage() {
         return;
       }
       setData((current) => ({ ...current, updatedAt: json.data.updatedAt }));
+      setPendingProfileUrl((url) => url === nextData.settings.profileImageUrl ? "" : url);
       showStatus("Changes saved.");
     } catch {
       showStatus("Network error while saving. Your draft is still open.", true);
@@ -216,20 +231,21 @@ export default function AdminPage() {
   };
 
   const handleFileUpload = async (file: File, target: "project" | "profile") => {
-    if (uploadPending.current) return;
+    if (uploadPending.current || savePending.current || signingOut) return;
+    const report = (message: string, error = false) => setUploadFeedback({ target, message, error });
     const ext = mediaExtension(file.name);
     if (!ext || (target === "profile" && mediaFormats[ext].kind !== "image")) {
-      showStatus("Choose a supported image or video. SVG uploads are disabled.", true);
+      report("Choose a supported file. Export photos as JPEG or PNG if needed.", true);
       return;
     }
     if (file.size < 1 || file.size > maxMediaBytes) {
-      showStatus("Choose a nonempty file up to 25 MB.", true);
+      report("Choose a nonempty file up to 25 MB.", true);
       return;
     }
 
     uploadPending.current = true;
     setUploading(true);
-    showStatus("");
+    report("Uploading…");
     try {
       const prepared = await fetch("/api/upload", {
         method: "POST",
@@ -242,7 +258,7 @@ export default function AdminPage() {
       }
       const ticket = await prepared.json();
       if (!prepared.ok) {
-        showStatus(ticket.error || "Could not prepare the upload.", true);
+        report(ticket.error || "Could not prepare the upload.", true);
         return;
       }
 
@@ -256,7 +272,7 @@ export default function AdminPage() {
         redirect: "error",
       });
       if (!staged.ok) {
-        showStatus("Could not upload the file to storage.", true);
+        report("Could not upload the file to storage.", true);
         return;
       }
 
@@ -271,26 +287,28 @@ export default function AdminPage() {
       }
       const json = await res.json();
       if (!res.ok) {
-        showStatus(json.error || "Could not publish the uploaded media.", true);
+        report(json.error || "Could not publish the uploaded media.", true);
         return;
       }
       if (target === "project") {
+        setPendingProjectMedia(true);
         setProjectDraft((prev) => ({
           ...prev,
           mediaUrl: json.url,
           mediaType: json.mediaType,
         }));
       } else {
+        setPendingProfileUrl(json.url);
         setData((prev) => ({
           ...prev,
           settings: { ...prev.settings, profileImageUrl: json.url },
         }));
       }
-      showStatus(target === "project"
-        ? "Media uploaded. Save the project to publish the change."
-        : "Media uploaded. Save all changes to publish the change.");
+      report(target === "project"
+        ? "Media uploaded. Add or update the project to publish it."
+        : "Photo uploaded. Save changes to publish it.");
     } catch {
-      showStatus("Failed to upload media.", true);
+      report("Failed to upload media.", true);
     } finally {
       uploadPending.current = false;
       setUploading(false);
@@ -298,6 +316,9 @@ export default function AdminPage() {
   };
 
   const resetDraft = () => {
+    if (uploadPending.current) return;
+    setPendingProjectMedia(false);
+    setUploadFeedback((feedback) => feedback?.target === "project" ? null : feedback);
     setEditingId(null);
     setProjectDraft({
       id: "",
@@ -318,6 +339,9 @@ export default function AdminPage() {
   };
 
   const startEditProject = (p: PortfolioProject) => {
+    if (uploadPending.current) return;
+    setPendingProjectMedia(false);
+    setUploadFeedback((feedback) => feedback?.target === "project" ? null : feedback);
     setEditingId(p.id);
     setProjectDraft(p);
     setTechInput(p.techStack.join(", "));
@@ -326,6 +350,7 @@ export default function AdminPage() {
 
   const handleSaveProject = (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploadPending.current || savePending.current) return;
     const techArray = techInput
       .split(",")
       .map((t) => t.trim())
@@ -518,8 +543,11 @@ export default function AdminPage() {
               {signingOut ? "Signing out…" : "Sign out"}
             </button>
             <button
-              onClick={() => persistData(data)}
-              disabled={saving || signingOut}
+              onClick={() => {
+                if (activeTab === "projects" && pendingProjectMedia) projectForm.current?.requestSubmit();
+                else persistData(data);
+              }}
+              disabled={saving || signingOut || uploading}
               className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
               style={{ backgroundColor: accent }}
             >
@@ -563,6 +591,7 @@ export default function AdminPage() {
           <div className="grid gap-8 lg:grid-cols-12">
             {/* Add / Edit Form */}
             <form
+              ref={projectForm}
               onSubmit={handleSaveProject}
               className="space-y-4 rounded-2xl border border-zinc-800 bg-[#0F1118] p-6 lg:col-span-5"
             >
@@ -687,8 +716,8 @@ export default function AdminPage() {
                     {uploading ? "Uploading..." : "Upload File"}
                     <input
                       type="file"
-                      accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.mov"
-                      disabled={uploading || signingOut}
+                      accept=".png,.jpg,.jpeg,.webp,.gif,.avif,.mp4,.webm,.mov"
+                      disabled={uploading || signingOut || saving}
                       className="hidden"
                       onChange={(e) => {
                         const f = e.target.files?.[0];
@@ -711,6 +740,12 @@ export default function AdminPage() {
                   className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 outline-none"
                 />
 
+                {uploadFeedback?.target === "project" && (
+                  <p role={uploadFeedback.error ? "alert" : "status"} className={`text-xs ${uploadFeedback.error ? "text-red-400" : "text-zinc-300"}`}>
+                    {uploadFeedback.message}
+                  </p>
+                )}
+
                 {projectDraft.mediaUrl && (
                   <div className="flex items-center justify-between pt-1 text-[11px] text-zinc-400">
                     <span className="truncate">{projectDraft.mediaUrl}</span>
@@ -729,7 +764,8 @@ export default function AdminPage() {
 
               <button
                 type="submit"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-white transition hover:opacity-90"
+                disabled={uploading || saving || signingOut}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
                 style={{ backgroundColor: accent }}
               >
                 <Plus className="h-4 w-4" />
@@ -919,11 +955,11 @@ export default function AdminPage() {
                     Profile Photo
                   </span>
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs text-white hover:bg-zinc-700">
-                    <Upload className="h-3.5 w-3.5" /> Upload Photo
+                    <Upload className="h-3.5 w-3.5" /> {uploading && uploadFeedback?.target === "profile" ? "Uploading…" : "Upload Photo"}
                     <input
                       type="file"
-                      accept=".png,.jpg,.jpeg,.webp,.gif"
-                      disabled={uploading || signingOut}
+                      accept=".png,.jpg,.jpeg,.webp,.gif,.avif"
+                      disabled={uploading || signingOut || saving}
                       className="hidden"
                       onChange={(e) => {
                         const f = e.target.files?.[0];
@@ -947,6 +983,21 @@ export default function AdminPage() {
                   }
                   className="mt-2 w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 outline-none"
                 />
+                {uploadFeedback?.target === "profile" && (
+                  <p role={uploadFeedback.error ? "alert" : "status"} className={`mt-2 text-xs ${uploadFeedback.error ? "text-red-400" : "text-zinc-300"}`}>
+                    {pendingProfileUrl || uploadFeedback.error || uploading ? uploadFeedback.message : "Profile photo saved."}
+                  </p>
+                )}
+                {pendingProfileUrl && pendingProfileUrl === data.settings.profileImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => persistData(data)}
+                    disabled={saving || signingOut || uploading}
+                    className="mt-2 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs text-white hover:bg-zinc-700 disabled:opacity-50"
+                  >
+                    {saving ? "Saving…" : "Save Changes"}
+                  </button>
+                )}
               </div>
             </div>
 
