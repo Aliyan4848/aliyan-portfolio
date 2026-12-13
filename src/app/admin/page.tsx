@@ -141,7 +141,7 @@ export default function AdminPage() {
       if (res.status === 401) {
         setUnlocked(false);
         sessionStorage.removeItem("aliyan_admin_pass");
-        setAuthError("Invalid admin passcode (default: aliyan2026).");
+        setAuthError("Invalid admin passcode .");
         return;
       }
 
@@ -345,7 +345,7 @@ export default function AdminPage() {
             type="password"
             value={passcode}
             onChange={(e) => setPasscode(e.target.value)}
-            placeholder="Enter admin passcode (default: aliyan2026)"
+            placeholder="Enter admin passcode "
             className="w-full rounded-xl border border-zinc-800 bg-[#08090D] px-4 py-3 text-sm text-white placeholder-zinc-500 outline-none focus:border-zinc-600"
           />
           {authError && (
