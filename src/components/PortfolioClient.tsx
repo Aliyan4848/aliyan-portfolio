@@ -251,7 +251,7 @@ export default function PortfolioClient({ initialData }: PortfolioClientProps) {
             <h1 className="font-display mt-3 text-4xl font-bold leading-[1.08] tracking-tight text-white sm:text-6xl">
               {settings.brandName}
               <span className="mt-2 block font-normal text-zinc-400">
-                Practical AI &amp; Full-Stack Software.
+                {settings.heroSubtitle || "Practical AI & Full-Stack Software."}
               </span>
             </h1>
 
