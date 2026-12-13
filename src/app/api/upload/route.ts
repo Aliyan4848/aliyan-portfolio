@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { fileTypeFromBuffer } from "file-type";
 import { NextRequest } from "next/server";
 import { apiError, apiJson, rejectCrossOrigin, verifyAdmin } from "@/lib/adminSession";
@@ -7,6 +7,10 @@ import { storageBucket, storagePublicUrl, supabaseFetch, supabaseJson } from "@/
 
 const stagingBucket = "portfolio-upload-staging";
 const uploadId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.(png|jpg|webp|gif|mp4|webm|mov)$/;
+
+function storageId(value: string) {
+  return createHash("sha256").update(value).digest("hex");
+}
 
 function objectPath(bucket: string, ...name: string[]) {
   return [bucket, ...name].map(encodeURIComponent).join("/");
@@ -49,7 +53,7 @@ export async function POST(request: NextRequest) {
     }
 
     const id = `${randomUUID()}.${ext}`;
-    const path = objectPath(stagingBucket, session, id);
+    const path = objectPath(stagingBucket, storageId(session), id);
     const signed = await supabaseJson(`/storage/v1/object/upload/sign/${path}`, {});
     if (!signed.ok) return apiError("Could not prepare the upload.", 503);
     const { url } = await signed.json();
@@ -74,16 +78,18 @@ export async function PUT(request: NextRequest) {
     if (typeof id !== "string" || !uploadId.test(id)) {
       return apiError("Invalid upload reference.", 400);
     }
-    const format = mediaFormats[mediaExtension(id)!];
-    const prefix = `${session}-${id}`;
+    const ext = mediaExtension(id)!;
+    const format = mediaFormats[ext];
+    const stagingName = `${storageId(session)}/${id}`;
+    const publishedName = `${storageId(stagingName)}.${ext}`;
     const bucket = storageBucket();
-    const destination = objectPath(bucket, prefix);
+    const destination = objectPath(bucket, publishedName);
     const publishedPath = `/storage/v1/object/${destination}`;
     const publishedInfo = `/storage/v1/object/info/${destination}`;
-    const stagedPath = objectPath(stagingBucket, session, id);
+    const stagedPath = objectPath(stagingBucket, ...stagingName.split("/"));
     const finalized = () => apiJson({
       ok: true,
-      url: storagePublicUrl(bucket, prefix),
+      url: storagePublicUrl(bucket, publishedName),
       mediaType: format.kind,
     });
 
@@ -117,7 +123,7 @@ export async function PUT(request: NextRequest) {
     await supabaseFetch(`/storage/v1/object/${encodeURIComponent(stagingBucket)}`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prefixes: [`${session}/${id}`] }),
+      body: JSON.stringify({ prefixes: [stagingName] }),
     }).then((removed) => {
       if (!removed.ok) console.warn("Portfolio media staging cleanup failed.");
     }).catch(() => console.warn("Portfolio media staging cleanup failed."));
